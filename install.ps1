@@ -8,8 +8,10 @@
   Requirements
     - A Left 4 Dead 2 retail DVD (the .sim/.sid files on it).
     - Python 3.8+ with the 'cryptography' package (auto-installed if missing).
-    - Steam running, logged into an account that owns Left 4 Dead 2 (app 550).
-      Needed only when launching - not required for the install itself.
+    - Steam running (network/ownership features). The Steam account must
+      genuinely own Left 4 Dead 2 (app 550) for `-RegisterWithSteam` /
+      library-Play to work; without a license use the desktop shortcut or add
+      the game as a non-Steam Steam library entry.
     - The game must be launched with -insecure (included in shortcuts; set it
       in Steam -> Properties -> Launch Options when launching via the library).
 

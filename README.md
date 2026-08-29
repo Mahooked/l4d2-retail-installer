@@ -83,16 +83,19 @@ The installer:
 
 ### Playing
 
-1. **Start Steam** and make sure you're signed in with an account that owns
-   Left 4 Dead 2 (the 2009 build talks to the running Steam client).
-2. Launch either:
-   - the **desktop shortcut** ("Left 4 Dead 2 (2009)") — includes `-insecure`,
-   - or from the Steam library: right-click *Left 4 Dead 2* → Properties →
-     General → Launch Options → `-insecure`, then press Play.
+1. **Start Steam** and sign in (the 2009 build talks to the running Steam
+   client).
+2. Launch via the **desktop shortcut** ("Left 4 Dead 2 (2009)") — it includes
+   `-insecure`.
 
-`-insecure` is required by the old build. Shortcuts add it for you; the Steam
-library entry is shown with launch options because Steam doesn't let you set
-those programmatically.
+To also get a Steam library entry without owning app 550, add the game as a
+**non-Steam game** (this is just a launcher; it works for any account):
+Steam → *Add a Game* (bottom-left) → *Add a Non-Steam Game* → pick
+`left4dead2.exe` from
+`steamapps\common\Left 4 Dead 2\`. Launch options set on that entry to
+`-insecure` will be applied.
+
+`-insecure` is required by the old build. Shortcuts add it for you.
 
 ---
 
@@ -119,6 +122,12 @@ in your library as "Left 4 Dead 2".
 
 **Known caveats**
 
+- `-RegisterWithSteam` (app 550) only works if the **Steam account is actually
+  licensed for Left 4 Dead 2**. Steam serves the launch metadata strictly to
+  licensed accounts; without a license the library Play button fails
+  immediately (Steam error `AppError_18`, "app info unavailable") because the
+  client gets no appinfo from its servers. Use the desktop shortcut or a
+  non-Steam library entry instead when the account isn't the owner.
 - Steam knows the current L4D2 depot manifest. When you install an old build
   under the real app ID, Steam can decide the content is out of date and offer
   to "update" it back to the modern build. If that happens:
@@ -201,5 +210,6 @@ licensed accounts.
 | `encrypted block, no key` / bad magic | The `.sim`/`.sid` files aren't an L4D2 disc set |
 | `Could not get client.dll interface...` | You re-launched with a swapped/mismatched DLL set — re-run the installer |
 | Steam starts downloading L4D2 | It wants to modernize; decline, or launch via desktop shortcut |
+| Steam library Play does nothing / `AppError_18` | The account doesn't own app 550 — Steam won't serve launch info. Launch via the desktop shortcut, or add `left4dead2.exe` as a **non-Steam game** in the Steam library |
 | Game won't start / needs Steam | Steam isn't running, or the account doesn't own app 550 |
 | Black screen at menu | Known 2009-era issue on modern GPUs; add `-dxlevel 80` to launch options |

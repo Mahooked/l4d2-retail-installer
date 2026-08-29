@@ -108,16 +108,17 @@ class SetupApp:
         # -- options
         opt = ttk.LabelFrame(frm, text="3. Options", padding=10)
         opt.pack(fill="x", **pad)
-        self.steam = tk.BooleanVar(value=bool(find_steam_path()))
+        self.steam = tk.BooleanVar(value=False)
         self.desktop = tk.BooleanVar(value=True)
         self.start_menu = tk.BooleanVar(value=True)
-        ttk.Checkbutton(opt, text="Add to Steam library as 'Left 4 Dead 2' (app 550)",
+        ttk.Checkbutton(opt, text="Add to Steam as app 550 (REQUIRES owning Left 4 Dead 2 on this account)",
                         variable=self.steam).pack(anchor="w")
         ttk.Checkbutton(opt, text="Desktop shortcut (launches with -insecure)",
                         variable=self.desktop).pack(anchor="w")
         ttk.Checkbutton(opt, text="Start Menu shortcut", variable=self.start_menu).pack(anchor="w")
-        ttk.Label(opt, text="Steam client must be running and the account must own Left 4 Dead 2.",
-                  foreground="#555").pack(anchor="w", pady=(6, 0))
+        ttk.Label(opt,
+                  text="Steam has to actually own app 550 to serve the launch info - without a\nown license the library 'Play' button errors out. That's why the shortcuts\nbelow are the reliable way in; a non-Steam library entry also works.",
+                  foreground="#555", justify="left").pack(anchor="w", pady=(6, 0))
 
         # -- install
         self.info = ttk.Label(frm, text="")

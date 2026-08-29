@@ -597,6 +597,7 @@ def run_install(disc, out, bin_package, register_steam: bool = False,
         result["steam_path"] = steam
         if steam:
             log("steam: %s" % steam)
+            log("NOTE: app-550 registration only launches if the Steam account owns Left 4 Dead 2")
             libs = steam_library_apps(steam)
             for apps in libs:
                 acf, wrote = write_appmanifest(apps, out, force=force)
