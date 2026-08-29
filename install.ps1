@@ -1,28 +1,27 @@
 <#
 .SYNOPSIS
   Unofficial installer: build a runnable Left 4 Dead 2 (2009 build) from the
-  retail DVD. Thin wrapper around src\install.py (extract + merge + bin
-  overlay + optional Steam app 550 registration + shortcuts).
+  retail DVD. Thin wrapper around src\l4d2_retail.py (extract + merge + bin
+  overlay + shortcuts).
 
 .DESCRIPTION
   Requirements
     - A Left 4 Dead 2 retail DVD (the .sim/.sid files on it).
     - Python 3.8+ with the 'cryptography' package (auto-installed if missing).
-    - Steam running (network/ownership features). The Steam account must
-      genuinely own Left 4 Dead 2 (app 550) for `-RegisterWithSteam` /
-      library-Play to work; without a license use the desktop shortcut or add
-      the game as a non-Steam Steam library entry.
-    - The game must be launched with -insecure (included in shortcuts; set it
-      in Steam -> Properties -> Launch Options when launching via the library).
+
+  The game installs to a standalone folder OUTSIDE the Steam library
+  (default: C:\Games\Left 4 Dead 2 (2009)) and is never registered as Steam
+  app 550. This keeps Steam from mistaking the 2009 build for the modern L4D2
+  install and wanting to "update" it. Launch via the generated shortcut
+  (adds -insecure automatically).
 
   Parameters
     -DiscPath        Path to the .sim/.sid files (default: auto-detect D:/E:).
-    -InstallDir      Target game root override (default: Steam library).
+    -InstallDir      Target game root override (default: C:\Games\Left 4 Dead 2 (2009)).
     -BinPackage      Path to the overlay package (default: repo packages\bin\2009).
     -Python          Path/command for the Python interpreter (default: python).
-    -RegisterWithSteam  Write appmanifest_550.acf so it appears in the library.
     -NoDesktopShortcut / -NoStartMenuShortcut  Skip shortcut creation.
-    -Force           Overwrite an existing appmanifest_550.acf / install dir.
+    -Force           Overwrite an existing install dir.
 
   Notes
     This does NOT download anything. All game content comes from the disc.
@@ -30,7 +29,7 @@
     binaries from the original release - the disc's engine cannot host the
     modern client.dll, so the matching 2009 set must be used.
 .EXAMPLE
-  .\install.ps1 -DiscPath D:\ -RegisterWithSteam
+  .\install.ps1 -DiscPath D:\
 .EXAMPLE
   .\install.ps1 -DiscPath D:\ -InstallDir "C:\L4D2_2009" -Python "py -3"
 #>
@@ -41,7 +40,6 @@ param(
     [string]$InstallDir,
     [string]$BinPackage,
     [string]$Python = "python",
-    [switch]$RegisterWithSteam,
     [switch]$NoDesktopShortcut,
     [switch]$NoStartMenuShortcut,
     [switch]$Force
@@ -51,6 +49,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $Extractor = Join-Path $RepoRoot "src\l4d2_retail.py"
 if (-not $BinPackage) { $BinPackage = Join-Path $RepoRoot "packages\bin\2009" }
+if (-not $InstallDir) { $InstallDir = "C:\Games\Left 4 Dead 2 (2009)" }
 
 function Write-Step([string]$msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
 function Write-Warn([string]$msg) { Write-Host "WARN: $msg" -ForegroundColor Yellow }
@@ -79,47 +78,7 @@ function Find-DiscPath {
 }
 
 # ---------------------------------------------------------------------------
-# 2. steam library detection
-# ---------------------------------------------------------------------------
-function Get-SteamInstallPath {
-    $path = $null
-    foreach ($key in @("HKLM:\SOFTWARE\WOW6432Node\Valve\Steam", "HKLM:\SOFTWARE\Valve\Steam")) {
-        if (Test-Path $key) {
-            $v = (Get-ItemProperty -Path $key -Name InstallPath -ErrorAction SilentlyContinue).InstallPath
-            if ($v -and (Test-Path -LiteralPath $v)) { $path = $v; break }
-        }
-    }
-    if (-not $path) {
-        $fallback = "C:\Program Files (x86)\Steam"
-        if (Test-Path -LiteralPath $fallback) { $path = $fallback }
-    }
-    return $path
-}
-
-function Get-SteamLibraries {
-    param([string]$SteamPath)
-    $folders = @()
-    if (-not $SteamPath) { return $folders }
-    $vdf = Join-Path $SteamPath "steamapps\libraryfolders.vdf"
-    if (-not (Test-Path -LiteralPath $vdf)) {
-        $apps = Join-Path $SteamPath "steamapps"
-        if (Test-Path -LiteralPath $apps) { $folders += $apps }
-        return $folders
-    }
-    $lines = Get-Content -LiteralPath $vdf
-    foreach ($line in $lines) {
-        $m = [regex]::Match($line.Trim(), '"path"\s+"(.*)"')
-        if ($m.Success) {
-            $lib = $m.Groups[1].Value -replace '\\\\', '\'
-            $apps = Join-Path $lib "steamapps"
-            if (Test-Path -LiteralPath $apps) { $folders += $apps }
-        }
-    }
-    return @($folders | Select-Object -Unique)
-}
-
-# ---------------------------------------------------------------------------
-# 3. python + cryptography
+# 2. python + cryptography
 # ---------------------------------------------------------------------------
 function Test-PythonReady([string]$PyCmd) {
     try {
@@ -150,21 +109,7 @@ if (-not $disc) {
 }
 Write-Host "    disc: $disc"
 
-$SteamPath = Get-SteamInstallPath
-if ($SteamPath) { Write-Host "    steam: $SteamPath" } else { Write-Warn "Steam not detected." }
-
-# target dir
-if (-not $InstallDir) {
-    if ($RegisterWithSteam -and $SteamPath) {
-        $libs = Get-SteamLibraries -SteamPath $SteamPath
-        if ($libs.Count -gt 0) {
-            $InstallDir = Join-Path $libs[0] "common\Left 4 Dead 2"
-        }
-    }
-}
-if (-not $InstallDir) {
-    $InstallDir = Join-Path $env:USERPROFILE "Left 4 Dead 2 (2009)"
-}
+# target dir (never under the Steam library - standalone install on purpose)
 $InstallDir = [System.IO.Path]::GetFullPath($InstallDir)
 Write-Host "    target: $InstallDir"
 
@@ -176,10 +121,9 @@ if (-not (Test-PythonReady $Python)) {
 }
 Write-Host "    cryptography available."
 
-# the whole install (extract + merge + bin package + steam + shortcuts)
-Write-Step "Running install (extract + bin package + Steam + shortcuts)"
+# the whole install (extract + merge + bin package + shortcuts)
+Write-Step "Running install (extract + bin package + shortcuts)"
 $pyArgs = @($Extractor, "install", "--disc", $disc, "--out", $InstallDir, "--bin-package", $BinPackage)
-if ($RegisterWithSteam) { $pyArgs += "--steam" }
 if ($NoDesktopShortcut) { $pyArgs += "--no-desktop" }
 if ($NoStartMenuShortcut) { $pyArgs += "--no-start-menu" }
 if ($Force) { $pyArgs += "--force" }
@@ -194,10 +138,8 @@ Write-Step "Install complete"
 Write-Host "    install: $InstallDir"
 Write-Host ""
 Write-Host "To play:"
-Write-Host "  1. Make sure Steam is running and your account owns Left 4 Dead 2."
-Write-Host "  2. Launch via the desktop shortcut (adds -insecure automatically),"
-Write-Host "     or via Steam -> library -> Left 4 Dead 2 with '-insecure' set in"
-Write-Host "     Properties -> General -> Launch Options."
+Write-Host "  1. Launch via the desktop shortcut 'Left 4 Dead 2 (2009)'"
+Write-Host "     (adds -insecure automatically; the 2009 build needs it)."
 Write-Host ""
-Write-Warn "If Steam offers to update 'Left 4 Dead 2', let it - then restore the"
-Write-Warn "2009 build by re-running this installer (disc + package unchanged)."
+Write-Warn "This install never touches the Steam library - Steam's own Left 4"
+Write-Warn "Dead 2 install (and its updates) are completely independent of this one."

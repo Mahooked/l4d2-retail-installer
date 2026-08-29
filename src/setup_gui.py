@@ -2,12 +2,15 @@
 """L4D2 Retail Setup - unofficial installer GUI.
 
 Builds a runnable Left 4 Dead 2 (2009 build) from the retail DVD using the
-same core as src/l4d2_retail.py, then optionally registers it as Steam app 550
-and creates desktop/Start Menu shortcuts.
+same core as src/l4d2_retail.py, then creates desktop/Start Menu shortcuts.
+
+The install goes to a standalone folder OUTSIDE the Steam library on purpose
+(see DEFAULT_INSTALL_DIR) and is never registered as Steam app 550, so Steam
+can't mistake it for, or "update" it as, the modern L4D2 install.
 
 Also supports a headless mode for testing the frozen bundle:
     L4D2RetailSetup.exe --cli-install --disc <path> --out <path>
-        [--bin-package <path>] [--steam] [--force]
+        [--bin-package <path>] [--force]
         [--no-desktop] [--no-start-menu] [--log <file>]
 """
 
@@ -22,11 +25,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from l4d2_retail import (
-    run_install,
-    find_steam_path,
-    steam_library_apps,
-)
+from l4d2_retail import run_install, DEFAULT_INSTALL_DIR
 
 
 def default_bin_package():
@@ -36,12 +35,7 @@ def default_bin_package():
 
 
 def default_install_dir():
-    steam = find_steam_path()
-    if steam:
-        libs = steam_library_apps(steam)
-        if libs:
-            return libs[0] / "common" / "Left 4 Dead 2"
-    return Path.home() / "Left 4 Dead 2 (2009)"
+    return DEFAULT_INSTALL_DIR
 
 
 def detect_disc():
@@ -102,23 +96,21 @@ class SetupApp:
         row.pack(fill="x")
         ttk.Entry(row, textvariable=self.dirv).pack(side="left", fill="x", expand=True)
         ttk.Button(row, text="Browse...", command=self._browse_dir).pack(side="left", padx=(6, 0))
-        ttk.Button(row, text="Steam default", command=lambda: self.dirv.set(str(default_install_dir())))\
+        ttk.Button(row, text="Default",
+                   command=lambda: self.dirv.set(str(default_install_dir())))\
             .pack(side="left", padx=(6, 0))
+        ttk.Label(dst,
+                  text="Deliberately OUTSIDE Steam's own 'common\\Left 4 Dead 2' folder - the\n2009 build is never registered with Steam, so Steam can't mistake it for\nthe modern L4D2 install or try to 'update' it.",
+                  foreground="#555", justify="left").pack(anchor="w", pady=(6, 0))
 
         # -- options
         opt = ttk.LabelFrame(frm, text="3. Options", padding=10)
         opt.pack(fill="x", **pad)
-        self.steam = tk.BooleanVar(value=False)
         self.desktop = tk.BooleanVar(value=True)
         self.start_menu = tk.BooleanVar(value=True)
-        ttk.Checkbutton(opt, text="Add to Steam as app 550 (REQUIRES owning Left 4 Dead 2 on this account)",
-                        variable=self.steam).pack(anchor="w")
         ttk.Checkbutton(opt, text="Desktop shortcut (launches with -insecure)",
                         variable=self.desktop).pack(anchor="w")
         ttk.Checkbutton(opt, text="Start Menu shortcut", variable=self.start_menu).pack(anchor="w")
-        ttk.Label(opt,
-                  text="Steam has to actually own app 550 to serve the launch info - without a\nown license the library 'Play' button errors out. That's why the shortcuts\nbelow are the reliable way in; a non-Steam library entry also works.",
-                  foreground="#555", justify="left").pack(anchor="w", pady=(6, 0))
 
         # -- install
         self.info = ttk.Label(frm, text="")
@@ -216,7 +208,6 @@ class SetupApp:
             try:
                 result = run_install(
                     disc, out, default_bin_package(),
-                    register_steam=self.steam.get(),
                     desktop=self.desktop.get(),
                     start_menu=self.start_menu.get(),
                     log=lambda s: self.q.put(("log", s)),
@@ -224,8 +215,6 @@ class SetupApp:
                 )
                 lines = ["Install complete.",
                          "Files: %d  (%d MiB)" % (result["files"], result["bytes"] >> 20)]
-                if result.get("acf"):
-                    lines.append("Steam manifest: %s" % result["acf"])
                 if result["shortcuts"]:
                     lines.append("Shortcuts: " + ", ".join(str(s) for s in result["shortcuts"]))
                 self.q.put(("done", True, "\n".join(lines)))
@@ -247,7 +236,6 @@ def cli_install(argv) -> int:
     ap.add_argument("--disc", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--bin-package", default=None)
-    ap.add_argument("--steam", action="store_true")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--no-desktop", action="store_true")
     ap.add_argument("--no-start-menu", action="store_true")
@@ -263,7 +251,7 @@ def cli_install(argv) -> int:
 
     run_install(
         args.disc, args.out, args.bin_package or default_bin_package(),
-        register_steam=args.steam, desktop=not args.no_desktop,
+        desktop=not args.no_desktop,
         start_menu=not args.no_start_menu, force=args.force, log=log,
     )
     log("done.")

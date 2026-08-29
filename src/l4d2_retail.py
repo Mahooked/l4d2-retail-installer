@@ -391,107 +391,15 @@ def apply_bin_package(game_root: Path, pkg: Path) -> None:
 
 
 # --------------------------------------------------------------------------
-# steam registration + shortcuts
+# default install location + shortcuts
 # --------------------------------------------------------------------------
 
-APPID = "550"
-
-
-def find_steam_path():
-    import winreg
-    for hive, subkey in (
-        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam"),
-        (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Valve\Steam"),
-        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam"),
-    ):
-        try:
-            with winreg.OpenKey(hive, subkey) as k:
-                val, _ = winreg.QueryValueEx(k, "InstallPath")
-            if val and Path(val).exists():
-                return Path(val)
-        except OSError:
-            continue
-    for p in (r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam"):
-        if Path(p).exists():
-            return Path(p)
-    return None
-
-
-def steam_library_apps(steam_path):
-    """steamapps dirs: the primary one first, then libraryfolders.vdf entries."""
-    import re
-    apps = []
-    primary = Path(steam_path) / "steamapps"
-    if not primary.exists():
-        return apps
-    apps.append(primary)
-    vdf = primary / "libraryfolders.vdf"
-    if vdf.exists():
-        try:
-            txt = vdf.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            txt = ""
-        for m in re.finditer(r'"path"\s+"([^"]+)"', txt):
-            p = Path(m.group(1).replace("\\\\", "\\")) / "steamapps"
-            if p.exists():
-                apps.append(p)
-    seen, deduped = set(), []
-    for a in apps:
-        key = str(a.resolve())
-        if key not in seen:
-            seen.add(key)
-            deduped.append(a)
-    return deduped
-
-
-def install_size_bytes(game_root: Path) -> int:
-    total = 0
-    for root, _dirs, files in os.walk(str(game_root)):
-        for fn in files:
-            try:
-                total += os.path.getsize(os.path.join(root, fn))
-            except OSError:
-                pass
-    return total
-
-
-def write_appmanifest(steamapps_dir: Path, game_root: Path, force: bool = False):
-    """Write appmanifest_%s.acf next to the install. Returns (acf_path, wrote),
-    where wrote is False when an existing manifest was left untouched."""
-    acf = steamapps_dir / ("appmanifest_%s.acf" % APPID)
-    if acf.exists() and not force:
-        return acf, False
-    size = install_size_bytes(game_root)
-    content = (
-        '"AppState"\n'
-        '{\n'
-        '\t"appid"\t\t"550"\n'
-        '\t"name"\t\t"Left 4 Dead 2"\n'
-        '\t"StateFlags"\t\t"4"\n'
-        '\t"installdir"\t\t"Left 4 Dead 2"\n'
-        '\t"LastUpdated"\t\t"1258500000"\n'
-        '\t"UpdateResult"\t\t"0"\n'
-        '\t"SizeOnDisk"\t\t"%d"\n'
-        '\t"buildid"\t\t"1718"\n'
-        '\t"LastOwner"\t\t"0"\n'
-        '\t"UpdateQueue"\n'
-        '\t{\n'
-        '\t}\n'
-        '\t"MountedDepots"\n'
-        '\t{\n'
-        '\t}\n'
-        '\t"UserConfig"\n'
-        '\t{\n'
-        '\t}\n'
-        '\t"InstallConfig"\n'
-        '\t{\n'
-        '\t\t"UploadLogs"\t\t"0"\n'
-        '\t}\n'
-        '}\n'
-    ) % size
-    steamapps_dir.mkdir(parents=True, exist_ok=True)
-    acf.write_text(content, encoding="utf-8")
-    return acf, True
+# Install OUTSIDE Steam's own library on purpose: putting this 2009 build in
+# Steam's "steamapps/common/Left 4 Dead 2" makes Steam mistake it for the
+# modern L4D2 install and want to verify/"update" it against the current
+# depot manifests (14 GB re-download). A standalone location keeps the two
+# completely separate - this project never registers with the Steam library.
+DEFAULT_INSTALL_DIR = Path(r"C:\Games\Left 4 Dead 2 (2009)")
 
 
 def _psq(s: str) -> str:
@@ -558,12 +466,13 @@ def create_shortcuts(game_root: Path, desktop: bool = True, start_menu: bool = T
     return made
 
 
-def run_install(disc, out, bin_package, register_steam: bool = False,
-                desktop: bool = True, start_menu: bool = True,
-                force: bool = False, keys=None, log=print, progress=None) -> dict:
-    """Full install: extract disc -> apply bin package -> optional Steam app 550
-    registration -> desktop/Start Menu shortcuts. `progress` mirrors the
-    signature of DiscExtractor.extract_all."""
+def run_install(disc, out, bin_package, desktop: bool = True,
+                start_menu: bool = True, force: bool = False,
+                keys=None, log=print, progress=None) -> dict:
+    """Full install: extract disc -> apply bin package -> desktop/Start Menu
+    shortcuts. Deliberately does NOT register with the Steam library (app 550),
+    so the 2009 build can never be mistaken for, or "updated" as, the modern
+    L4D2 install. `progress` mirrors the signature of DiscExtractor.extract_all."""
     out = Path(out)
     if out.exists() and any(out.iterdir()):
         if not force:
@@ -574,8 +483,7 @@ def run_install(disc, out, bin_package, register_steam: bool = False,
         shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True, exist_ok=True)
 
-    result = {"files": 0, "bytes": 0, "steam_path": None, "acf": None,
-              "acf_wrote": False, "shortcuts": []}
+    result = {"files": 0, "bytes": 0, "shortcuts": []}
 
     sim, sids = find_disc_files(Path(disc))
     log("disc: %s (%d data files)" % (sim.name, len(sids)))
@@ -591,26 +499,6 @@ def run_install(disc, out, bin_package, register_steam: bool = False,
         log("applying bin package: %s" % Path(bin_package))
         apply_bin_package(out, Path(bin_package))
         log("bin package applied")
-
-    if register_steam:
-        steam = find_steam_path()
-        result["steam_path"] = steam
-        if steam:
-            log("steam: %s" % steam)
-            log("NOTE: app-550 registration only launches if the Steam account owns Left 4 Dead 2")
-            libs = steam_library_apps(steam)
-            for apps in libs:
-                acf, wrote = write_appmanifest(apps, out, force=force)
-                result["acf"], result["acf_wrote"] = acf, wrote
-                if acf.exists():
-                    log("steam manifest: %s" % acf)
-                    if not wrote:
-                        log("appmanifest_550.acf already exists - left untouched (use --force to overwrite)")
-                    break
-            else:
-                log("WARN: no Steam library found; skipping Steam registration")
-        else:
-            log("WARN: Steam not detected; skipping Steam registration")
 
     result["shortcuts"] = create_shortcuts(out, desktop=desktop, start_menu=start_menu)
     log("shortcuts created: %d" % len(result["shortcuts"]))
@@ -630,20 +518,19 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     p = sub.add_parser("extract", help="extract + merge + apply bin package")
     p.add_argument("--disc", required=True, help="path to the DVD/depot files (.sim/.sid)")
-    p.add_argument("--out", required=True, help="target game root (e.g. steamapps\\common\\Left 4 Dead 2)")
+    p.add_argument("--out", required=True, help='target game root (e.g. C:\\Games\\Left 4 Dead 2 (2009))')
     p.add_argument("--bin-package", default=None, help="path to packaged bin/ + left4dead2/bin/ overlay")
     p.add_argument("--keys", default=None, help="path to JSON mapping depot id -> hex key (optional)")
     p.add_argument("-q", "--quiet", action="store_true")
 
-    p = sub.add_parser("install", help="full install: extract + bin package + Steam registration + shortcuts")
+    p = sub.add_parser("install", help="full install: extract + bin package + shortcuts")
     p.add_argument("--disc", required=True, help="path to the DVD/depot files (.sim/.sid)")
-    p.add_argument("--out", required=True, help="target game root")
+    p.add_argument("--out", required=True, help="target game root (default installs outside the Steam library)")
     p.add_argument("--bin-package", default=None, help="path to the 2009-era bin overlay package")
     p.add_argument("--keys", default=None, help="path to JSON mapping depot id -> hex key (optional)")
-    p.add_argument("--steam", action="store_true", help="register as Steam app 550 (writes appmanifest_550.acf)")
     p.add_argument("--no-desktop", dest="desktop", action="store_false", help="skip the desktop shortcut")
     p.add_argument("--no-start-menu", dest="start_menu", action="store_false", help="skip the Start Menu shortcut")
-    p.add_argument("--force", action="store_true", help="overwrite an existing target / manifest")
+    p.add_argument("--force", action="store_true", help="overwrite an existing target")
 
     args = ap.parse_args(argv)
 
@@ -685,7 +572,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.cmd == "install":
         run_install(
             args.disc, args.out, args.bin_package,
-            register_steam=args.steam, desktop=args.desktop,
+            desktop=args.desktop,
             start_menu=args.start_menu, force=args.force,
             keys=_load_keys(),
         )

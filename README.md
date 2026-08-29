@@ -1,8 +1,12 @@
 # l4d2-retail-installer
 
 Unofficial installer that builds a **runnable Left 4 Dead 2 (2009-era build)**
-install from the retail DVD, and can register it with Steam and put an icon on
-your desktop.
+install from the retail DVD, then puts a desktop shortcut on your machine.
+
+The 2009 build installs to a **standalone folder outside the Steam library**
+(default `C:\Games\Left 4 Dead 2 (2009)`) and is **never registered with
+Steam** — so Steam can't mistake it for the modern L4D2 install, offer to
+"update" it, or re-download the 14 GB current build into it.
 
 ```
 retail DVD (.sim/.sid depots)  +  2009-era bin package  ->  working L4D2 install
@@ -45,7 +49,7 @@ matching 2009 binaries -> register shortcut(s).*
 | Left 4 Dead 2 **retail DVD** (or a folder with the `.sim`/`.sid` files) | All game data comes from here |
 | Windows + PowerShell 5.1+ | Built in on Win10/11 |
 | Python 3.8+ with `cryptography` | Auto-installed by the script if missing |
-| Steam (only to play, not to install) | Logged into an account that owns *Left 4 Dead 2* (app 550) |
+| Steam (only to play, not to install) | Just needs to be running when you play - no L4D2 ownership required |
 | ~11 GB free disk space | The extracted build is ~9.4 GB |
 
 ---
@@ -62,13 +66,15 @@ needed.
 2. Start `L4D2RetailSetup.exe`.
 3. The disc is auto-detected; hit **Install**. The wizard shows progress while
    it extracts the disc, applies the 2009 binaries, and creates the shortcuts.
+   It installs to `C:\Games\Left 4 Dead 2 (2009)` by default — deliberately
+   outside Steam's own `steamapps\common\Left 4 Dead 2` folder.
 
 ### PowerShell / CLI
 
 Alternatively the scripted installer (requires Python):
 
 ```powershell
-.\install.ps1 -DiscPath D:\ -RegisterWithSteam
+.\install.ps1 -DiscPath D:\
 ```
 
 or double-click `tools\run_install.bat` (it asks for no parameters; insert the
@@ -78,24 +84,25 @@ The installer:
    - extracts + merges the disc's 7 depots (`49,908` files),
    - replaces `bin\` and `left4dead2\bin\` with the 2009-era package,
    - writes `steam_appid.txt` (550),
-   - writes `appmanifest_550.acf` (only with `-RegisterWithSteam`),
-   - creates a desktop shortcut and a Start Menu shortcut (unless disabled).
+   - creates a desktop shortcut and a Start Menu shortcut (unless disabled),
+   - writes **nothing** into any Steam library folder (install lives outside
+     Steam's depot layout by design).
 
 ### Playing
 
 1. **Start Steam** and sign in (the 2009 build talks to the running Steam
-   client).
+   client — you don't need to own L4D2).
 2. Launch via the **desktop shortcut** ("Left 4 Dead 2 (2009)") — it includes
    `-insecure`.
 
-To also get a Steam library entry without owning app 550, add the game as a
-**non-Steam game** (this is just a launcher; it works for any account):
-Steam → *Add a Game* (bottom-left) → *Add a Non-Steam Game* → pick
-`left4dead2.exe` from
-`steamapps\common\Left 4 Dead 2\`. Launch options set on that entry to
-`-insecure` will be applied.
+`-insecure` is required by the old build. Steam's own Left 4 Dead 2 install
+(if you have one) is completely independent of this one — they use different
+folders and never touch each other.
 
-`-insecure` is required by the old build. Shortcuts add it for you.
+Optionally, you can put a launcher tile in your Steam library by adding the
+game as a **non-Steam game** (Steam → *Add a Game* → *Add a Non-Steam Game* →
+pick `C:\Games\Left 4 Dead 2 (2009)\left4dead2.exe`). That is just a shortcut,
+it causes no downloads and doesn't touch the real L4D2 install.
 
 ---
 
@@ -103,42 +110,40 @@ Steam → *Add a Game* (bottom-left) → *Add a Non-Steam Game* → pick
 
 ```
 -DiscPath <path>          Where the .sim/.sid files are (default: scan D:/E:/F:)
--InstallDir <path>        Target game root (default: <SteamLibrary>\steamapps\common\Left 4 Dead 2)
+-InstallDir <path>        Target game root (default: C:\Games\Left 4 Dead 2 (2009))
 -BinPackage <path>        Bin overlay package (default: .\packages\bin\2009)
 -Python <cmd>             Python interpreter (default: python), e.g. "py -3"
--RegisterWithSteam        Write appmanifest_550.acf into the first Steam library
 -NoDesktopShortcut        Skip the desktop .lnk
 -NoStartMenuShortcut      Skip the Start Menu .lnk
--Force                    Overwrite an existing install dir / appmanifest
+-Force                    Overwrite an existing install dir
 ```
 
 ---
 
-## Steam notes & risks
+## Why no Steam library entry
 
-`-RegisterWithSteam` places the build at
-`steamapps\common\Left 4 Dead 2\` and writes `appmanifest_550.acf` so it shows
-in your library as "Left 4 Dead 2".
+Earlier versions (and most community guides) install the 2009 build into
+`steamapps\common\Left 4 Dead 2\` and write `appmanifest_550.acf` so it shows
+up in Steam as "installed". On today's client that does not hold up:
 
-**Known caveats**
+- Steam verifies a 550 install against the **current** depot manifests. This
+  build's files are the 2009 manifests, so Steam treats it as out of date and
+  either refuses to launch it (`AppError_18`) or wants to re-download the
+  modern 14 GB content into your folder.
+- The account must own *Left 4 Dead 2* for any of that to even be possible;
+  and launching real app 550 would only point at the current build anyway.
 
-- `-RegisterWithSteam` (app 550) only works if the **Steam account is actually
-  licensed for Left 4 Dead 2**. Steam serves the launch metadata strictly to
-  licensed accounts; without a license the library Play button fails
-  immediately (Steam error `AppError_18`, "app info unavailable") because the
-  client gets no appinfo from its servers. Use the desktop shortcut or a
-  non-Steam library entry instead when the account isn't the owner.
-- Steam knows the current L4D2 depot manifest. When you install an old build
-  under the real app ID, Steam can decide the content is out of date and offer
-  to "update" it back to the modern build. If that happens:
-  - decline the update, or
-  - just launch via the desktop shortcut, or
-  - re-run the installer afterwards (the disc + package are untouched, so
-    restoring takes minutes).
-- Do **not** run `-RegisterWithSteam` over an existing modern L4D2 install
-  unless you mean to replace it — the installer refuses unless `-Force`.
-- The overlay is per-account, not a new app ID. Achievements/library time etc.
-  attach to your normal Left 4 Dead 2 (550) record.
+So this installer keeps the 2009 build in its own folder outside the Steam
+library and never registers it. The game runs standalone with `-insecure` via
+the generated desktop shortcut; the only requirement at play time is that a
+Steam client is running. If you also want a library tile, add the game as a
+**non-Steam game** — that's a plain launcher, no downloads, no interaction
+with the real L4D2 install.
+
+**Known caveat:** because `steam_appid.txt` (550) is present in the install,
+Steam will happily report you as "playing Left 4 Dead 2" and record playtime
+on your account while you use it. That's expected and harmless — it does not
+make Steam treat the folder as its own install.
 
 ---
 
@@ -148,7 +153,7 @@ in your library as "Left 4 Dead 2".
 L4D2RetailSetup.exe         (release asset) single-file GUI installer built with PyInstaller
 install.ps1                 PowerShell installer (thin wrapper over src\install core)
 src/l4d2_retail.py          Python core: .sim/.sid parser, AES-CBC decrypt, deflate, merge,
-                            Steam app-550 registration (appmanifest_550.acf), shortcuts
+                            bin overlay, standalone-install + shortcuts (no Steam registration)
 src/setup_gui.py            tkinter setup wizard ("L4D2 Retail Setup")
 tools/run_install.bat       Double-click launcher for install.ps1
 packages/bin/2009/          Valve's 2009-era bin overlay (bin\ + left4dead2\bin\)
@@ -209,7 +214,6 @@ licensed accounts.
 | `No .sim files found` | Wrong drive/path; verify the DVD is inserted and pass `-DiscPath` |
 | `encrypted block, no key` / bad magic | The `.sim`/`.sid` files aren't an L4D2 disc set |
 | `Could not get client.dll interface...` | You re-launched with a swapped/mismatched DLL set — re-run the installer |
-| Steam starts downloading L4D2 | It wants to modernize; decline, or launch via desktop shortcut |
-| Steam library Play does nothing / `AppError_18` | The account doesn't own app 550 — Steam won't serve launch info. Launch via the desktop shortcut, or add `left4dead2.exe` as a **non-Steam game** in the Steam library |
-| Game won't start / needs Steam | Steam isn't running, or the account doesn't own app 550 |
+| Steam's own Left 4 Dead 2 starts downloading | That's Steam's modern install (or an addressable entitlement), not this one — this build lives at `C:\Games\Left 4 Dead 2 (2009)` and is never registered with Steam |
+| Game won't start / needs Steam | Steam isn't running while you play — start it (no L4D2 ownership needed) |
 | Black screen at menu | Known 2009-era issue on modern GPUs; add `-dxlevel 80` to launch options |
