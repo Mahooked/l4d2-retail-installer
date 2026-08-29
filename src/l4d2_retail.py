@@ -394,12 +394,8 @@ def apply_bin_package(game_root: Path, pkg: Path) -> None:
 # default install location + shortcuts
 # --------------------------------------------------------------------------
 
-# Install OUTSIDE Steam's own library on purpose: putting this 2009 build in
-# Steam's "steamapps/common/Left 4 Dead 2" makes Steam mistake it for the
-# modern L4D2 install and want to verify/"update" it against the current
-# depot manifests (14 GB re-download). A standalone location keeps the two
-# completely separate - this project never registers with the Steam library.
-DEFAULT_INSTALL_DIR = Path(r"C:\Games\Left 4 Dead 2 (2009)")
+DEFAULT_INSTALL_DIR = Path(
+    r"C:\Program Files (x86)\Steam\steamapps\common\Left 4 Dead 2 (Retail)")
 
 
 def _psq(s: str) -> str:
@@ -470,9 +466,8 @@ def run_install(disc, out, bin_package, desktop: bool = True,
                 start_menu: bool = True, force: bool = False,
                 keys=None, log=print, progress=None) -> dict:
     """Full install: extract disc -> apply bin package -> desktop/Start Menu
-    shortcuts. Deliberately does NOT register with the Steam library (app 550),
-    so the 2009 build can never be mistaken for, or "updated" as, the modern
-    L4D2 install. `progress` mirrors the signature of DiscExtractor.extract_all."""
+    shortcuts. Does not register with the Steam library (app 550).
+    `progress` mirrors the signature of DiscExtractor.extract_all."""
     out = Path(out)
     if out.exists() and any(out.iterdir()):
         if not force:
@@ -525,7 +520,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     p = sub.add_parser("install", help="full install: extract + bin package + shortcuts")
     p.add_argument("--disc", required=True, help="path to the DVD/depot files (.sim/.sid)")
-    p.add_argument("--out", required=True, help="target game root (default installs outside the Steam library)")
+    p.add_argument("--out", required=True, help="target game root")
     p.add_argument("--bin-package", default=None, help="path to the 2009-era bin overlay package")
     p.add_argument("--keys", default=None, help="path to JSON mapping depot id -> hex key (optional)")
     p.add_argument("--no-desktop", dest="desktop", action="store_false", help="skip the desktop shortcut")

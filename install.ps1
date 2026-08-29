@@ -9,15 +9,14 @@
     - A Left 4 Dead 2 retail DVD (the .sim/.sid files on it).
     - Python 3.8+ with the 'cryptography' package (auto-installed if missing).
 
-  The game installs to a standalone folder OUTSIDE the Steam library
-  (default: C:\Games\Left 4 Dead 2 (2009)) and is never registered as Steam
-  app 550. This keeps Steam from mistaking the 2009 build for the modern L4D2
-  install and wanting to "update" it. Launch via the generated shortcut
+  The game installs to a standalone folder (default:
+  C:\Program Files (x86)\Steam\steamapps\common\Left 4 Dead 2 (Retail)) and is
+  not registered as Steam app 550. Launch via the generated shortcut
   (adds -insecure automatically).
 
   Parameters
     -DiscPath        Path to the .sim/.sid files (default: auto-detect D:/E:).
-    -InstallDir      Target game root override (default: C:\Games\Left 4 Dead 2 (2009)).
+    -InstallDir      Target game root override (default: the Retail-2009 folder above).
     -BinPackage      Path to the overlay package (default: repo packages\bin\2009).
     -Python          Path/command for the Python interpreter (default: python).
     -NoDesktopShortcut / -NoStartMenuShortcut  Skip shortcut creation.
@@ -49,7 +48,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $Extractor = Join-Path $RepoRoot "src\l4d2_retail.py"
 if (-not $BinPackage) { $BinPackage = Join-Path $RepoRoot "packages\bin\2009" }
-if (-not $InstallDir) { $InstallDir = "C:\Games\Left 4 Dead 2 (2009)" }
+if (-not $InstallDir) { $InstallDir = "C:\Program Files (x86)\Steam\steamapps\common\Left 4 Dead 2 (Retail)" }
 
 function Write-Step([string]$msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
 function Write-Warn([string]$msg) { Write-Host "WARN: $msg" -ForegroundColor Yellow }
@@ -109,7 +108,7 @@ if (-not $disc) {
 }
 Write-Host "    disc: $disc"
 
-# target dir (never under the Steam library - standalone install on purpose)
+# target dir
 $InstallDir = [System.IO.Path]::GetFullPath($InstallDir)
 Write-Host "    target: $InstallDir"
 
@@ -141,5 +140,3 @@ Write-Host "To play:"
 Write-Host "  1. Launch via the desktop shortcut 'Left 4 Dead 2 (2009)'"
 Write-Host "     (adds -insecure automatically; the 2009 build needs it)."
 Write-Host ""
-Write-Warn "This install never touches the Steam library - Steam's own Left 4"
-Write-Warn "Dead 2 install (and its updates) are completely independent of this one."

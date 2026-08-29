@@ -4,9 +4,7 @@
 Builds a runnable Left 4 Dead 2 (2009 build) from the retail DVD using the
 same core as src/l4d2_retail.py, then creates desktop/Start Menu shortcuts.
 
-The install goes to a standalone folder OUTSIDE the Steam library on purpose
-(see DEFAULT_INSTALL_DIR) and is never registered as Steam app 550, so Steam
-can't mistake it for, or "update" it as, the modern L4D2 install.
+The install is not registered as Steam app 550.
 
 Also supports a headless mode for testing the frozen bundle:
     L4D2RetailSetup.exe --cli-install --disc <path> --out <path>
@@ -46,7 +44,7 @@ def detect_disc():
         if not Path(drive).exists():
             continue
         if any(Path(drive).glob("*.sim")):
-            seen.append(drive[:-1])
+            seen.append(drive)
     return seen
 
 
@@ -77,7 +75,7 @@ class SetupApp:
         self.disc = tk.StringVar()
         drives = detect_disc()
         if drives:
-            self.disc.set(drives[0] + ":\\")
+            self.disc.set(drives[0])
         else:
             self.disc.set("D:\\")
         row = ttk.Frame(src)
@@ -99,9 +97,6 @@ class SetupApp:
         ttk.Button(row, text="Default",
                    command=lambda: self.dirv.set(str(default_install_dir())))\
             .pack(side="left", padx=(6, 0))
-        ttk.Label(dst,
-                  text="Deliberately OUTSIDE Steam's own 'common\\Left 4 Dead 2' folder - the\n2009 build is never registered with Steam, so Steam can't mistake it for\nthe modern L4D2 install or try to 'update' it.",
-                  foreground="#555", justify="left").pack(anchor="w", pady=(6, 0))
 
         # -- options
         opt = ttk.LabelFrame(frm, text="3. Options", padding=10)
@@ -145,7 +140,7 @@ class SetupApp:
     def _detect(self):
         drives = detect_disc()
         if drives:
-            self.disc.set(drives[0] + ":\\")
+            self.disc.set(drives[0])
             self._log("Detected disc at %s." % drives[0])
         else:
             self._log("No drive with .sim files found. Select it manually.")
