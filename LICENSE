@@ -1,0 +1,35 @@
+MIT License
+
+Copyright (c) 2026 Mahooked
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+The MIT license applies ONLY to the scripts in this repository (install.ps1,
+src/l4d2_retail.py, etc.).
+
+It does NOT cover:
+
+  * Left 4 Dead 2, its content, or any Valve software (Copyright Valve
+    Corporation). The .sim/.sid depots stay on your disc; the game content is
+    never redistributed here.
+  * The files under packages/bin/2009/. Those are Valve's own binaries from
+    the original 2009 release, redistributed for interoperability with the
+    retail disc you already own. Use of them is subject to Valve's terms.
