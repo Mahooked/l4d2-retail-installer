@@ -1,9 +1,8 @@
 <#
 .SYNOPSIS
   Unofficial installer: build a runnable Left 4 Dead 2 (2009 build) from the
-  retail DVD. Extracts the disc's .sim/.sid depots, merges them, applies the
-  2009-era bin overlay package, and optionally registers the result as Steam
-  app 550 and creates desktop/Start Menu shortcuts.
+  retail DVD. Thin wrapper around src\install.py (extract + merge + bin
+  overlay + optional Steam app 550 registration + shortcuts).
 
 .DESCRIPTION
   Requirements
@@ -101,7 +100,6 @@ function Get-SteamLibraries {
     if (-not $SteamPath) { return $folders }
     $vdf = Join-Path $SteamPath "steamapps\libraryfolders.vdf"
     if (-not (Test-Path -LiteralPath $vdf)) {
-        # classic single-library layout
         $apps = Join-Path $SteamPath "steamapps"
         if (Test-Path -LiteralPath $apps) { $folders += $apps }
         return $folders
@@ -115,7 +113,7 @@ function Get-SteamLibraries {
             if (Test-Path -LiteralPath $apps) { $folders += $apps }
         }
     }
-    return $folders
+    return @($folders | Select-Object -Unique)
 }
 
 # ---------------------------------------------------------------------------
@@ -136,26 +134,6 @@ function Install-Cryptography([string]$PyCmd) {
         return $false
     }
     return $true
-}
-
-# ---------------------------------------------------------------------------
-# 4. shortcuts
-# ---------------------------------------------------------------------------
-function New-GameShortcut {
-    param([string]$Link, [string]$Target, [string]$Arguments, [string]$WorkDir, [string]$Icon)
-    if (-not (Test-Path -LiteralPath $Target)) {
-        Write-Warn "Skip shortcut: $Target not found"
-        return
-    }
-    $ws = New-Object -ComObject WScript.Shell
-    $sc = $ws.CreateShortcut($Link)
-    $sc.TargetPath = $Target
-    if ($Arguments) { $sc.Arguments = $Arguments }
-    $sc.WorkingDirectory = $WorkDir
-    $sc.IconLocation = "$Icon,0"
-    $sc.Description = "Left 4 Dead 2 (2009 retail build)"
-    $sc.Save()
-    Write-Host "    created: $Link"
 }
 
 # ---------------------------------------------------------------------------
@@ -188,15 +166,6 @@ if (-not $InstallDir) {
 $InstallDir = [System.IO.Path]::GetFullPath($InstallDir)
 Write-Host "    target: $InstallDir"
 
-if ((Test-Path -LiteralPath $InstallDir) -and (Get-ChildItem -LiteralPath $InstallDir -Force | Select-Object -First 1)) {
-    if (-not $Force) {
-        Write-Error2 "Install target is not empty: $InstallDir. Use -Force to overwrite."
-        exit 1
-    }
-    Write-Warn "-Force: clearing existing target..."
-    Remove-Item -LiteralPath $InstallDir -Recurse -Force
-}
-
 # python + cryptography
 Write-Step "Python check"
 if (-not (Test-PythonReady $Python)) {
@@ -205,105 +174,17 @@ if (-not (Test-PythonReady $Python)) {
 }
 Write-Host "    cryptography available."
 
-# extraction
-Write-Step "Extracting disc depots + merging + applying bin package"
-& $Python $Extractor extract --disc $disc --out $InstallDir --bin-package $BinPackage
+# the whole install (extract + merge + bin package + steam + shortcuts)
+Write-Step "Running install (extract + bin package + Steam + shortcuts)"
+$pyArgs = @($Extractor, "install", "--disc", $disc, "--out", $InstallDir, "--bin-package", $BinPackage)
+if ($RegisterWithSteam) { $pyArgs += "--steam" }
+if ($NoDesktopShortcut) { $pyArgs += "--no-desktop" }
+if ($NoStartMenuShortcut) { $pyArgs += "--no-start-menu" }
+if ($Force) { $pyArgs += "--force" }
+& $Python @pyArgs
 if ($LASTEXITCODE -ne 0) {
-    Write-Error2 "Extraction failed (exit $LASTEXITCODE)."
+    Write-Error2 "Install failed (exit $LASTEXITCODE)."
     exit 1
-}
-
-# steam registration
-if ($RegisterWithSteam -and $SteamPath) {
-    $libs = Get-SteamLibraries -SteamPath $SteamPath
-    if ($libs.Count -gt 0) {
-        $appsDir = $libs[0]
-        $acf = Join-Path $appsDir "appmanifest_550.acf"
-        Write-Step "Registering as Steam app 550"
-        if (Test-Path -LiteralPath $acf) {
-            if (-not $Force) {
-                Write-Warn "appmanifest_550.acf already exists. Skipping (use -Force to overwrite)."
-            } else {
-                Write-Warn "-Force: overwriting existing appmanifest_550.acf"
-                $bytes = (Get-ChildItem -LiteralPath $InstallDir -Recurse -File | Measure-Object -Property Length -Sum).Sum
-                Set-Content -LiteralPath $acf -Value @"
-"AppState"
-{
-	"appid"		"550"
-	"name"		"Left 4 Dead 2"
-	"StateFlags"		"4"
-	"installdir"		"Left 4 Dead 2"
-	"LastUpdated"		"1258500000"
-	"UpdateResult"		"0"
-	"SizeOnDisk"		"$bytes"
-	"buildid"		"1718"
-	"LastOwner"		"0"
-	"UpdateQueue"
-	{
-	}
-	"MountedDepots"
-	{
-	}
-	"UserConfig"
-	{
-	}
-	"InstallConfig"
-	{
-		"UploadLogs"		"0"
-	}
-}
-"@ -Encoding UTF8
-                Write-Host "    wrote: $acf"
-            }
-        } else {
-            $bytes = (Get-ChildItem -LiteralPath $InstallDir -Recurse -File | Measure-Object -Property Length -Sum).Sum
-            Set-Content -LiteralPath $acf -Value @"
-"AppState"
-{
-	"appid"		"550"
-	"name"		"Left 4 Dead 2"
-	"StateFlags"		"4"
-	"installdir"		"Left 4 Dead 2"
-	"LastUpdated"		"1258500000"
-	"UpdateResult"		"0"
-	"SizeOnDisk"		"$bytes"
-	"buildid"		"1718"
-	"LastOwner"		"0"
-	"UpdateQueue"
-	{
-	}
-	"MountedDepots"
-	{
-	}
-	"UserConfig"
-	{
-	}
-	"InstallConfig"
-	{
-		"UploadLogs"		"0"
-	}
-}
-"@ -Encoding UTF8
-            Write-Host "    wrote: $acf"
-            Write-Warn "Steam may detect the content as out of date and offer to 'update' it to the modern build. If it does, decline, or launch via the desktop shortcut instead."
-        }
-    } else {
-        Write-Warn "No Steam library found; skipping Steam registration."
-    }
-}
-
-# shortcuts
-$Exe = Join-Path $InstallDir "left4dead2.exe"
-$Ico = Join-Path $InstallDir "left4dead2.ico"
-if (-not $NoDesktopShortcut) {
-    Write-Step "Desktop shortcut"
-    $desktop = [Environment]::GetFolderPath("Desktop")
-    New-GameShortcut -Link (Join-Path $desktop "Left 4 Dead 2 (2009).lnk") -Target $Exe -Arguments "-insecure" -WorkDir $InstallDir -Icon $Ico
-}
-if (-not $NoStartMenuShortcut) {
-    Write-Step "Start Menu shortcut"
-    $menu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
-    New-GameShortcut -Link (Join-Path $menu "Left 4 Dead 2 (2009).lnk") -Target $Exe -Arguments "-insecure" -WorkDir $InstallDir -Icon $Ico
 }
 
 Write-Host ""

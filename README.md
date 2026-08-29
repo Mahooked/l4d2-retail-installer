@@ -52,8 +52,20 @@ matching 2009 binaries -> register shortcut(s).*
 
 ## Quick start
 
+### Setup GUI (recommended)
+
+Just run the installer: **`L4D2RetailSetup.exe`** (from the [releases](https://github.com/Mahooked/l4d2-retail-installer/releases)
+page). It is a single self-contained file — no Python, no PowerShell setup
+needed.
+
 1. Put the DVD in your drive.
-2. Open a PowerShell/terminal in this repo and run:
+2. Start `L4D2RetailSetup.exe`.
+3. The disc is auto-detected; hit **Install**. The wizard shows progress while
+   it extracts the disc, applies the 2009 binaries, and creates the shortcuts.
+
+### PowerShell / CLI
+
+Alternatively the scripted installer (requires Python):
 
 ```powershell
 .\install.ps1 -DiscPath D:\ -RegisterWithSteam
@@ -62,7 +74,7 @@ matching 2009 binaries -> register shortcut(s).*
 or double-click `tools\run_install.bat` (it asks for no parameters; insert the
 disc first).
 
-3. The installer:
+The installer:
    - extracts + merges the disc's 7 depots (`49,908` files),
    - replaces `bin\` and `left4dead2\bin\` with the 2009-era package,
    - writes `steam_appid.txt` (550),
@@ -124,12 +136,32 @@ in your library as "Left 4 Dead 2".
 ## Repo layout
 
 ```
-install.ps1                PowerShell installer (extract -> overlay -> register -> shortcuts)
-src/l4d2_retail.py         Python: .sim/.sid parser, AES-CBC decrypt, deflate, merge
-tools/run_install.bat      Double-click launcher for install.ps1
-packages/bin/2009/         Valve's 2009-era bin overlay (bin\ + left4dead2\bin\)
-packages/steam_appid.txt   App ID marker (550)
-requirements.txt           python dependency (cryptography)
+L4D2RetailSetup.exe         (release asset) single-file GUI installer built with PyInstaller
+install.ps1                 PowerShell installer (thin wrapper over src\install core)
+src/l4d2_retail.py          Python core: .sim/.sid parser, AES-CBC decrypt, deflate, merge,
+                            Steam app-550 registration (appmanifest_550.acf), shortcuts
+src/setup_gui.py            tkinter setup wizard ("L4D2 Retail Setup")
+tools/run_install.bat       Double-click launcher for install.ps1
+packages/bin/2009/          Valve's 2009-era bin overlay (bin\ + left4dead2\bin\)
+packages/steam_appid.txt    App ID marker (550)
+requirements.txt            python dependency (cryptography)
+```
+
+## Building the setup exe
+
+```powershell
+pip install pyinstaller cryptography
+python -m PyInstaller --noconfirm --onefile --windowed --name L4D2RetailSetup `
+  --paths src --add-data "packages;packages" src\setup_gui.py
+```
+
+`cryptography` (with its bundled OpenSSL) and the `packages\bin\2009` overlay
+are embedded into the single `.exe`, so the GUI needs neither Python nor the
+repo at run time. Verify a build headlessly:
+
+```powershell
+dist\L4D2RetailSetup.exe --cli-install --disc D:\ --out C:\l4d2_test `
+  --no-desktop --no-start-menu --log build.log
 ```
 
 ## How the disc extraction works

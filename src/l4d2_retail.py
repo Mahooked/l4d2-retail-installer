@@ -330,9 +330,14 @@ class DiscExtractor:
             )
         return total_out, mtime
 
-    def extract_all(self, out_root: Path, quiet: bool = False, show_every: int = 1000):
+    def extract_all(self, out_root: Path, quiet: bool = False, show_every: int = 1000,
+                    progress=None):
+        """Extract the merged tree. `progress(files, bytes, files_total, bytes_total)`
+        is invoked after every file when provided."""
         m = self.marshal()
         rows, strings, chosen = m["rows"], m["strings"], m["chosen"]
+        files_total = len(chosen)
+        bytes_total = sum(rows[i]["file_size"] for i in chosen.values())
         total_bytes = 0
         n = 0
         for rel, idx in chosen.items():
@@ -346,7 +351,9 @@ class DiscExtractor:
                 os.utime(dest, (mtime, mtime))
             total_bytes += bytes_written
             n += 1
-            if not quiet and n % show_every == 0:
+            if progress is not None:
+                progress(n, total_bytes, files_total, bytes_total)
+            elif not quiet and n % show_every == 0:
                 print("  extracted %d files, moved %d MiB" % (n, total_bytes >> 20), flush=True)
         return n, total_bytes
 
@@ -384,6 +391,232 @@ def apply_bin_package(game_root: Path, pkg: Path) -> None:
 
 
 # --------------------------------------------------------------------------
+# steam registration + shortcuts
+# --------------------------------------------------------------------------
+
+APPID = "550"
+
+
+def find_steam_path():
+    import winreg
+    for hive, subkey in (
+        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam"),
+        (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Valve\Steam"),
+        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam"),
+    ):
+        try:
+            with winreg.OpenKey(hive, subkey) as k:
+                val, _ = winreg.QueryValueEx(k, "InstallPath")
+            if val and Path(val).exists():
+                return Path(val)
+        except OSError:
+            continue
+    for p in (r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam"):
+        if Path(p).exists():
+            return Path(p)
+    return None
+
+
+def steam_library_apps(steam_path):
+    """steamapps dirs: the primary one first, then libraryfolders.vdf entries."""
+    import re
+    apps = []
+    primary = Path(steam_path) / "steamapps"
+    if not primary.exists():
+        return apps
+    apps.append(primary)
+    vdf = primary / "libraryfolders.vdf"
+    if vdf.exists():
+        try:
+            txt = vdf.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            txt = ""
+        for m in re.finditer(r'"path"\s+"([^"]+)"', txt):
+            p = Path(m.group(1).replace("\\\\", "\\")) / "steamapps"
+            if p.exists():
+                apps.append(p)
+    seen, deduped = set(), []
+    for a in apps:
+        key = str(a.resolve())
+        if key not in seen:
+            seen.add(key)
+            deduped.append(a)
+    return deduped
+
+
+def install_size_bytes(game_root: Path) -> int:
+    total = 0
+    for root, _dirs, files in os.walk(str(game_root)):
+        for fn in files:
+            try:
+                total += os.path.getsize(os.path.join(root, fn))
+            except OSError:
+                pass
+    return total
+
+
+def write_appmanifest(steamapps_dir: Path, game_root: Path, force: bool = False):
+    """Write appmanifest_%s.acf next to the install. Returns (acf_path, wrote),
+    where wrote is False when an existing manifest was left untouched."""
+    acf = steamapps_dir / ("appmanifest_%s.acf" % APPID)
+    if acf.exists() and not force:
+        return acf, False
+    size = install_size_bytes(game_root)
+    content = (
+        '"AppState"\n'
+        '{\n'
+        '\t"appid"\t\t"550"\n'
+        '\t"name"\t\t"Left 4 Dead 2"\n'
+        '\t"StateFlags"\t\t"4"\n'
+        '\t"installdir"\t\t"Left 4 Dead 2"\n'
+        '\t"LastUpdated"\t\t"1258500000"\n'
+        '\t"UpdateResult"\t\t"0"\n'
+        '\t"SizeOnDisk"\t\t"%d"\n'
+        '\t"buildid"\t\t"1718"\n'
+        '\t"LastOwner"\t\t"0"\n'
+        '\t"UpdateQueue"\n'
+        '\t{\n'
+        '\t}\n'
+        '\t"MountedDepots"\n'
+        '\t{\n'
+        '\t}\n'
+        '\t"UserConfig"\n'
+        '\t{\n'
+        '\t}\n'
+        '\t"InstallConfig"\n'
+        '\t{\n'
+        '\t\t"UploadLogs"\t\t"0"\n'
+        '\t}\n'
+        '}\n'
+    ) % size
+    steamapps_dir.mkdir(parents=True, exist_ok=True)
+    acf.write_text(content, encoding="utf-8")
+    return acf, True
+
+
+def _psq(s: str) -> str:
+    return "'" + str(s).replace("'", "''") + "'"
+
+
+_PS_SHORTCUT = (
+    "$ws = New-Object -ComObject WScript.Shell;"
+    "$sc = $ws.CreateShortcut({link});"
+    "$sc.TargetPath = {target};"
+    "$sc.Arguments = {args};"
+    "$sc.WorkingDirectory = {wd};"
+    "$sc.IconLocation = {icon} + ',0';"
+    "$sc.Description = 'Left 4 Dead 2 (2009 retail build)';"
+    "$sc.Save();"
+    "Write-Output ({link})"
+)
+
+
+def new_shortcut(link, target, arguments="-insecure", work_dir=None, icon=None):
+    import subprocess
+    work_dir = work_dir or str(Path(target).parent)
+    icon = icon or str(target)
+    script = _PS_SHORTCUT.format(
+        link=_psq(link), target=_psq(target), args=_psq(arguments),
+        wd=_psq(work_dir), icon=_psq(icon),
+    )
+    r = subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+         "-Command", script],
+        capture_output=True, text=True, timeout=60,
+    )
+    if r.returncode == 0 and Path(link).exists():
+        return Path(link)
+    return None
+
+
+def create_shortcuts(game_root: Path, desktop: bool = True, start_menu: bool = True):
+    exe = game_root / "left4dead2.exe"
+    ico = game_root / "left4dead2.ico"
+    icon = ico if ico.exists() else exe
+    made = []
+
+    def desktop_dir():
+        try:
+            import ctypes
+            buf = ctypes.create_unicode_buffer(260)
+            ctypes.windll.shell32.SHGetFolderPathW(None, 16, None, 0, buf)  # DESKTOPDIRECTORY
+            if buf.value:
+                return Path(buf.value)
+        except Exception:
+            pass
+        return Path.home() / "Desktop"
+
+    if desktop:
+        l = new_shortcut(desktop_dir() / "Left 4 Dead 2 (2009).lnk", exe, work_dir=game_root, icon=icon)
+        if l:
+            made.append(l)
+    if start_menu:
+        menu = Path(os.environ["APPDATA"]) / r"Microsoft\Windows\Start Menu\Programs"
+        l = new_shortcut(menu / "Left 4 Dead 2 (2009).lnk", exe, work_dir=game_root, icon=icon)
+        if l:
+            made.append(l)
+    return made
+
+
+def run_install(disc, out, bin_package, register_steam: bool = False,
+                desktop: bool = True, start_menu: bool = True,
+                force: bool = False, keys=None, log=print, progress=None) -> dict:
+    """Full install: extract disc -> apply bin package -> optional Steam app 550
+    registration -> desktop/Start Menu shortcuts. `progress` mirrors the
+    signature of DiscExtractor.extract_all."""
+    out = Path(out)
+    if out.exists() and any(out.iterdir()):
+        if not force:
+            raise FileExistsError(
+                "install target is not empty: %s (re-run with force)" % out
+            )
+        log("WARN: -force: clearing existing target: %s" % out)
+        shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True, exist_ok=True)
+
+    result = {"files": 0, "bytes": 0, "steam_path": None, "acf": None,
+              "acf_wrote": False, "shortcuts": []}
+
+    sim, sids = find_disc_files(Path(disc))
+    log("disc: %s (%d data files)" % (sim.name, len(sids)))
+    ex = DiscExtractor(sim, sids, keys)
+    try:
+        n, total = ex.extract_all(out, quiet=True, progress=progress)
+    finally:
+        ex.close()
+    result["files"], result["bytes"] = n, total
+    log("extracted %d files, %d MiB" % (n, total >> 20))
+
+    if bin_package:
+        log("applying bin package: %s" % Path(bin_package))
+        apply_bin_package(out, Path(bin_package))
+        log("bin package applied")
+
+    if register_steam:
+        steam = find_steam_path()
+        result["steam_path"] = steam
+        if steam:
+            log("steam: %s" % steam)
+            libs = steam_library_apps(steam)
+            for apps in libs:
+                acf, wrote = write_appmanifest(apps, out, force=force)
+                result["acf"], result["acf_wrote"] = acf, wrote
+                if acf.exists():
+                    log("steam manifest: %s" % acf)
+                    if not wrote:
+                        log("appmanifest_550.acf already exists - left untouched (use --force to overwrite)")
+                    break
+            else:
+                log("WARN: no Steam library found; skipping Steam registration")
+        else:
+            log("WARN: Steam not detected; skipping Steam registration")
+
+    result["shortcuts"] = create_shortcuts(out, desktop=desktop, start_menu=start_menu)
+    log("shortcuts created: %d" % len(result["shortcuts"]))
+    return result
+
+
+# --------------------------------------------------------------------------
 # cli
 # --------------------------------------------------------------------------
 
@@ -401,6 +634,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--keys", default=None, help="path to JSON mapping depot id -> hex key (optional)")
     p.add_argument("-q", "--quiet", action="store_true")
 
+    p = sub.add_parser("install", help="full install: extract + bin package + Steam registration + shortcuts")
+    p.add_argument("--disc", required=True, help="path to the DVD/depot files (.sim/.sid)")
+    p.add_argument("--out", required=True, help="target game root")
+    p.add_argument("--bin-package", default=None, help="path to the 2009-era bin overlay package")
+    p.add_argument("--keys", default=None, help="path to JSON mapping depot id -> hex key (optional)")
+    p.add_argument("--steam", action="store_true", help="register as Steam app 550 (writes appmanifest_550.acf)")
+    p.add_argument("--no-desktop", dest="desktop", action="store_false", help="skip the desktop shortcut")
+    p.add_argument("--no-start-menu", dest="start_menu", action="store_false", help="skip the Start Menu shortcut")
+    p.add_argument("--force", action="store_true", help="overwrite an existing target / manifest")
+
     args = ap.parse_args(argv)
 
     if Cipher is None:
@@ -408,14 +651,16 @@ def main(argv: Optional[List[str]] = None) -> int:
             "the 'cryptography' package is required (pip install cryptography)"
         )
 
+    def _load_keys():
+        if not args.keys:
+            return None
+        import json
+        return {int(k): v for k, v in json.loads(Path(args.keys).read_text()).items()}
+
     if args.cmd == "extract":
+        keys = _load_keys()
         disc = Path(args.disc)
         out = Path(args.out)
-        keys = None
-        if args.keys:
-            import json
-            keys = {int(k): v for k, v in json.loads(Path(args.keys).read_text()).items()}
-
         print("disc: %s" % disc)
         print("target: %s" % out)
         sim, sids = find_disc_files(disc)
@@ -433,6 +678,16 @@ def main(argv: Optional[List[str]] = None) -> int:
             apply_bin_package(out, Path(args.bin_package))
             print("bin package applied (66 files + steam_appid.txt)")
 
+        print("done.")
+        return 0
+
+    if args.cmd == "install":
+        run_install(
+            args.disc, args.out, args.bin_package,
+            register_steam=args.steam, desktop=args.desktop,
+            start_menu=args.start_menu, force=args.force,
+            keys=_load_keys(),
+        )
         print("done.")
         return 0
 
