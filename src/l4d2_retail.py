@@ -127,16 +127,47 @@ def parse_rows(fp, sim_size: int) -> Tuple[int, int, List[dict]]:
     return tbl_size, row_count, rows
 
 
+def _cstr(blob: bytes, off: int) -> bytes:
+    """NUL-terminated string from `blob` at `off`, or to the end if unterminated."""
+    end = blob.find(b"\0", off)
+    return blob[off:] if end < 0 else blob[off:end]
+
+
+_WIN_BAD = b'/:*?"<>|'
+
+
+def _safe_name(bs: bytes) -> str:
+    """Decode a filename, truncating at the first byte Windows rejects in a
+    name (control bytes, DEL, or the reserved set), so one corrupt entry in a
+    .sim can't abort a whole install with a WinError 123 on a binary tail."""
+    cut = len(bs)
+    for i, c in enumerate(bs):
+        if c < 0x20 or c == 0x7F or c in _WIN_BAD:
+            cut = i
+            break
+    return bs[:cut].decode("utf-8", "replace")
+
+
 def rows_to_path(rows: List[dict], strings: bytes) -> List[str]:
     """Relative game-root path per row. Each depot stores paths relative to
     the final game root, so the depot segment is dropped; collisions are
-    resolved by depot order (see DiscExtractor.marshal)."""
+    resolved by depot order (see DiscExtractor.marshal).
+
+    Names are truncated at the first byte Windows won't accept in a file or
+    folder name (control bytes, 0x7F, or one of `\\/:*?"<>|`). A clean disc
+    is unaffected; a damaged or unusual .sim simply gets its broken
+    filename tail clipped instead of failing the whole install with a raw
+    WinError-123 path dump."""
     paths = []
     for r in rows:
-        path = strings[r["off_path"]: strings.find(b"\0", r["off_path"])].decode("utf-8", "replace")
-        name = strings[r["off_file"]: strings.find(b"\0", r["off_file"])].decode("utf-8", "replace")
-        parts = [path, name]
-        paths.append("/".join(p for p in parts if p != ""))
+        path = _safe_name(_cstr(strings, r["off_path"]))
+        name = _safe_name(_cstr(strings, r["off_file"]))
+        parts = []
+        for p in (path, name):
+            p = p.rstrip(" .")
+            if p:
+                parts.append(p)
+        paths.append("/".join(parts))
     return paths
 
 
